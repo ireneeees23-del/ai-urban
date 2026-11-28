@@ -1,0 +1,4 @@
+gradio
+pillow
+google-genai==2.12.1
+google-auth==2.49.0
