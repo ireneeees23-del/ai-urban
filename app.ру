@@ -1,0 +1,337 @@
+import os
+import json
+import re
+import html
+from io import BytesIO
+from PIL import Image
+import gradio as gr
+from google import genai
+from google.genai import types
+
+# Подключение Gemini через переменную окружения на Render
+API_KEY = os.environ.get("GEMINI_API_KEY")
+
+if not API_KEY:
+    raise ValueError("Не найден GEMINI_API_KEY. Добавь его в Environment Variables на Render.")
+
+client = genai.Client(api_key=API_KEY)
+
+MODEL = "gemini-3.5-flash-lite"
+
+
+# Подготовка изображения
+def prepare_image(image):
+    if image is None:
+        return None
+
+    img = Image.open(image).convert("RGB")
+    img.thumbnail((1280, 1280))
+
+    buffer = BytesIO()
+    img.save(buffer, format="JPEG", quality=80, optimize=True)
+
+    return types.Part.from_bytes(
+        data=buffer.getvalue(),
+        mime_type="image/jpeg"
+    )
+
+
+# Запрос к нейросети
+def analyze_photo(image):
+    if image is None:
+        return "Сначала загрузите фотографию.", "", ""
+
+    try:
+        image_part = prepare_image(image)
+
+        prompt = """
+Ты — специалист по анализу городской среды и благоустройству.
+
+Проанализируй ТОЛЬКО то, что действительно видно на фотографии.
+Не придумывай объекты, характеристики и проблемы.
+Не делай вывод, что объекта нет на всей территории, если он просто не попал в кадр.
+Если критерий невозможно объективно оценить по фотографии, укажи null.
+
+Верни результат СТРОГО в формате JSON, без Markdown и пояснений до или после JSON.
+
+Структура JSON:
+
+{
+  "description": "Краткое описание городской среды на фотографии",
+  "criteria": {
+    "Озеленение": {
+      "score": 0,
+      "reason": "Обоснование оценки"
+    },
+    "Освещение": {
+      "score": 0,
+      "reason": "Обоснование оценки"
+    },
+    "Места отдыха": {
+      "score": 0,
+      "reason": "Обоснование оценки"
+    },
+    "Пешеходные пути": {
+      "score": 0,
+      "reason": "Обоснование оценки"
+    },
+    "Чистота": {
+      "score": 0,
+      "reason": "Обоснование оценки"
+    },
+    "Доступность": {
+      "score": 0,
+      "reason": "Обоснование оценки"
+    }
+  },
+  "problems": [
+    "Выявленная проблема 1",
+    "Выявленная проблема 2"
+  ],
+  "recommendations": [
+    "Рекомендация 1",
+    "Рекомендация 2",
+    "Рекомендация 3"
+  ],
+  "priorities": {
+    "Высокий приоритет": "Что следует сделать в первую очередь",
+    "Средний приоритет": "Что можно улучшить в дальнейшем",
+    "Низкий приоритет": "Дополнительные улучшения"
+  },
+  "conclusion": "Итоговый вывод о состоянии городской среды"
+}
+
+ПРАВИЛА ОЦЕНКИ:
+- Каждый критерий оценивается от 0 до 10.
+- 0–2 — очень низкий уровень.
+- 3–4 — низкий уровень.
+- 5–6 — удовлетворительный уровень.
+- 7–8 — хороший уровень.
+- 9–10 — отличный уровень.
+- Если критерий невозможно оценить по фотографии, укажи score: null.
+- Обязательно объясни каждую оценку.
+- Не оценивай отсутствие объектов за пределами видимой части фотографии.
+- Не утверждай, что покрытие скользкое, освещение неисправно или территория небезопасна без видимых доказательств.
+- Рекомендации должны быть конкретными и соответствовать выявленным проблемам.
+- Пиши на русском языке.
+- Пиши достаточно подробно, но без повторов.
+- Не обрывай разделы и предложения.
+"""
+
+        response = client.models.generate_content(
+            model=MODEL,
+            contents=[prompt, image_part],
+            config=types.GenerateContentConfig(
+                temperature=0.2,
+                max_output_tokens=2500,
+                response_mime_type="application/json"
+            )
+        )
+
+        raw_text = response.text.strip()
+
+        # Удаляем возможные символы Markdown
+        raw_text = re.sub(r"^```(?:json)?\s*", "", raw_text)
+        raw_text = re.sub(r"\s*```$", "", raw_text)
+
+        data = json.loads(raw_text)
+
+        # Формирование текстового отчёта
+        report = "# АНАЛИЗ ГОРОДСКОЙ СРЕДЫ\n\n"
+
+        report += "## 1. Общее описание\n"
+        report += data.get("description", "Нет данных") + "\n\n"
+
+        report += "## 2. Выявленные проблемы\n"
+        problems = data.get("problems", [])
+        if problems:
+            for i, problem in enumerate(problems, 1):
+                report += f"{i}. {problem}\n"
+        else:
+            report += "Заметных проблем по фотографии не выявлено.\n"
+
+        report += "\n## 3. Оценка по критериям\n"
+
+        criteria = data.get("criteria", {})
+        scores = []
+
+        for name, details in criteria.items():
+            score = details.get("score")
+            reason = details.get("reason", "")
+
+            if isinstance(score, (int, float)) and 0 <= score <= 10:
+                scores.append(float(score))
+                report += f"**{name}: {score}/10**\n"
+            else:
+                report += f"**{name}: недостаточно данных**\n"
+
+            report += f"{reason}\n\n"
+
+        # Средний балл рассчитывается программно
+        if scores:
+            average = sum(scores) / len(scores)
+            average_text = f"{average:.1f}/10"
+        else:
+            average = None
+            average_text = "Недостаточно данных"
+
+        report += "## 4. Рекомендации по улучшению\n"
+        recommendations = data.get("recommendations", [])
+        if recommendations:
+            for i, recommendation in enumerate(recommendations, 1):
+                report += f"{i}. {recommendation}\n"
+        else:
+            report += "Рекомендации не сформированы.\n"
+
+        report += "\n## 5. Приоритетность мероприятий\n"
+        priorities = data.get("priorities", {})
+        for title in ["Высокий приоритет", "Средний приоритет", "Низкий приоритет"]:
+            report += f"**{title}:** {priorities.get(title, 'Не указано')}\n\n"
+
+        report += "## 6. Итоговое заключение\n"
+        report += data.get("conclusion", "Заключение не сформировано.")
+
+        # Цветные шкалы оценок
+        colors = {
+            "Озеленение": "#2e9d62",
+            "Освещение": "#e6a23c",
+            "Места отдыха": "#4285d4",
+            "Пешеходные пути": "#8064c8",
+            "Чистота": "#19a6a0",
+            "Доступность": "#d66a8a"
+        }
+
+        bars_html = ""
+
+        for name, details in criteria.items():
+            score = details.get("score")
+            color = colors.get(name, "#4285d4")
+
+            if isinstance(score, (int, float)) and 0 <= score <= 10:
+                width = score * 10
+                score_label = f"{score}/10"
+                bar = f"""
+                <div style="background:#e8e8e8; border-radius:10px;
+                            height:12px; overflow:hidden;">
+                    <div style="width:{width}%; background:{color};
+                                height:12px; border-radius:10px;"></div>
+                </div>
+                """
+            else:
+                score_label = "Недостаточно данных"
+                bar = """
+                <div style="background:#e8e8e8; border-radius:10px;
+                            height:12px;"></div>
+                """
+
+            bars_html += f"""
+            <div style="margin-bottom:17px;">
+                <div style="display:flex; justify-content:space-between;
+                            gap:10px; margin-bottom:6px;">
+                    <b>{html.escape(name)}</b>
+                    <span>{html.escape(score_label)}</span>
+                </div>
+                {bar}
+            </div>
+            """
+
+        if average is not None:
+            if average >= 7:
+                overall_color = "#2e9d62"
+                level = "Хорошее состояние"
+            elif average >= 5:
+                overall_color = "#d99a28"
+                level = "Удовлетворительное состояние"
+            else:
+                overall_color = "#d9534f"
+                level = "Требуется улучшение"
+
+            overall_html = f"""
+            <div style="text-align:center; padding:20px;
+                        border-radius:14px; background:#f5f5f5;">
+                <div style="font-size:15px; color:#666;">
+                    ОБЩАЯ ОЦЕНКА ГОРОДСКОЙ СРЕДЫ
+                </div>
+                <div style="font-size:42px; font-weight:700;
+                            color:{overall_color}; margin:8px 0;">
+                    {average:.1f}/10
+                </div>
+                <div style="font-size:15px; color:{overall_color};">
+                    {level}
+                </div>
+                <div style="font-size:12px; color:#777; margin-top:7px;">
+                    Учтено критериев: {len(scores)} из 6
+                </div>
+            </div>
+            """
+        else:
+            overall_html = """
+            <div style="text-align:center; padding:20px;
+                        border-radius:14px; background:#f5f5f5;">
+                <b>Недостаточно данных для общей оценки</b>
+            </div>
+            """
+
+        scores_html = overall_html + f"""
+        <div style="margin-top:22px;">
+            <h3>Оценка по отдельным критериям</h3>
+            {bars_html}
+        </div>
+        """
+
+        return report, scores_html, average_text
+
+    except json.JSONDecodeError:
+        return (
+            "Не удалось корректно обработать ответ нейросети. "
+            "Попробуйте загрузить фотографию ещё раз.",
+            "",
+            ""
+        )
+
+    except Exception as e:
+        return f"Произошла ошибка: {str(e)}", "", ""
+
+
+# Интерфейс приложения
+with gr.Blocks() as app:
+
+    gr.Markdown(
+        """
+        # AI Urban — анализ городской среды
+
+        Загрузите фотографию улицы, двора или общественного пространства.
+        Искусственный интеллект оценит состояние территории и предложит
+        рекомендации по её улучшению.
+        """
+    )
+
+    with gr.Row():
+        with gr.Column():
+            image_input = gr.Image(
+                type="filepath",
+                label="Фотография городской среды"
+            )
+
+            analyze_button = gr.Button(
+                "Проанализировать",
+                variant="primary"
+            )
+
+        with gr.Column():
+            gr.Markdown("### Общая оценка")
+            scores_output = gr.HTML()
+
+    report_output = gr.Markdown(
+        label="Подробный отчёт"
+    )
+
+    analyze_button.click(
+        fn=analyze_photo,
+        inputs=image_input,
+        outputs=[report_output, scores_output, gr.Textbox(visible=False)]
+    )
+
+
+port = int(os.environ.get("PORT", 10000))
+app.launch(server_name="0.0.0.0", server_port=port, theme=gr.themes.Soft())
