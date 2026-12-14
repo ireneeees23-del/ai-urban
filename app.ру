@@ -15,15 +15,13 @@ if not API_KEY:
     raise ValueError("Не найден GEMINI_API_KEY. Добавь его в Environment Variables на Render.")
 
 client = genai.Client(api_key=API_KEY)
-
-ANALYSIS_MODEL = "gemini-3.5-flash-lite"
-IMAGE_MODEL = "gemini-2.5-flash-image"
+MODEL = "gemini-3.5-flash-lite"
 
 
 # Подготовка изображения
 def prepare_image(image):
     if image is None:
-        return None, None
+        return None
 
     img = Image.open(image).convert("RGB")
     img.thumbnail((1280, 1280))
@@ -31,124 +29,104 @@ def prepare_image(image):
     buffer = BytesIO()
     img.save(buffer, format="JPEG", quality=85, optimize=True)
 
-    part = types.Part.from_bytes(
+    return types.Part.from_bytes(
         data=buffer.getvalue(),
         mime_type="image/jpeg"
     )
-    return part, img
 
 
-# Генерация улучшенного изображения ("После благоустройства")
-def generate_improved_photo(pil_img, recommendations, space_type):
-    try:
-        recs_text = "; ".join(recommendations[:4]) if recommendations else "установить современные скамейки, урны, фонари, обновить тротуарную плитку и добавить озеленение"
-        edit_prompt = (
-            f"Отредактируй эту фотографию ({space_type}), показав, как это же самое место будет выглядеть после качественного современного городского благоустройства. "
-            f"Сохрани исходную геометрию зданий, дорог, деревьев и ракурс камеры, но выполни улучшения: {recs_text}. "
-            f"Сделай покрытие ровным и чистым, добавь аккуратные газоны, современную уличную мебель и освещение. "
-            f"Фотореалистичный стиль, естественное дневное освещение, без текста и водяных знаков."
-        )
-
-        response = client.models.generate_content(
-            model=IMAGE_MODEL,
-            contents=[edit_prompt, pil_img],
-        )
-
-        for part in response.candidates[0].content.parts:
-            if part.inline_data is not None:
-                return Image.open(BytesIO(part.inline_data.data))
-        return None
-    except Exception as e:
-        print(f"Ошибка генерации изображения: {e}")
-        return None
-
-
-# Основной анализ, нормативы, смета и визуализация
-def analyze_photo(image, space_type, generate_visual):
+# Функция 1: Полный аудит, расширенные подсчёты, смета и обращение в eOtinish
+def analyze_photo(image, space_type, city_name):
     if image is None:
         return (
-            "Сначала загрузите фотографию.",
+            """
+            <div style="padding:24px; border-radius:16px; background:#fef2f2; border:1px solid #fecaca; color:#991b1b; text-align:center;">
+                <b>⚠️ Фотография не выбрана</b><br>
+                <span style="font-size:13px;">Загрузите снимок улицы, двора или парка слева и нажмите кнопку запуска.</span>
+            </div>
+            """,
             "",
-            None,
-            "<p>Загрузите фото для расчёта сметы.</p>"
+            "",
+            ""
         )
 
     try:
-        image_part, pil_img = prepare_image(image)
+        image_part = prepare_image(image)
+        city_label = city_name.strip() if city_name and city_name.strip() else "г. Алматы"
 
         prompt = f"""
-Ты — главный архитектор-урбанист и эксперт по градостроительным нормативам (СП РК, СНиП РК, ГОСТ).
-Тип анализируемой территории: {space_type}.
+Ты — главный архитектор-урбанист, сметчик и эксперт по градостроительным нормативам Республики Казахстан (СП РК, СНиП РК, ГОСТ).
+Город: {city_label}. Тип территории: {space_type}.
 
 Проанализируй ТОЛЬКО то, что действительно видно на фотографии. Не придумывай объекты за пределами кадра.
 Если критерий невозможно объективно оценить по фотографии, укажи null.
 
-ОБЯЗАТЕЛЬНО опирайся на следующую базу строительных и санитарных нормативов благоустройства при оценке и выявлении нарушений:
-1. СП РК 3.01-101-2013 «Градостроительство. Планировка и застройка городских и сельских населенных пунктов»:
-   - Ширина пешеходных тротуаров должна быть не менее 1,5–2,0 м для свободного расхождения пешеходов.
-   - Уровень озеленения дворовых и общественных территорий должен составлять не менее 30–40%.
-2. СП РК 3.06-101-2012 «Проектирование зданий и сооружений с учетом доступности для маломобильных групп населения (МГН)»:
-   - Высота бортового камня (бордюра) в местах пересечения тротуаров с проезжей частью не должна превышать 0,015 м (1,5 см), обязательны тактильные плиты и пандусы с уклоном не более 1:20 (5%).
-3. Правила благоустройства территорий городов и населенных пунктов (Санитарные и эксплуатационные нормы):
-   - Урны для мусора должны устанавливаться у каждого подъезда, на остановках и вдоль пешеходных дорожек с шагом не более 40–50 метров.
-   - Покрытие тротуаров не должно иметь выбоин, просадок и разрушений глубиной более 2–3 см.
-4. СП РК 2.04-104-2012 «Естественное и искусственное освещение»:
-   - Пешеходные дорожки, дворы и зоны отдыха должны быть оборудованы опорами наружного освещения (шаг опор 25–35 м) для обеспечения безопасности в темное время суток.
+Опирайся на базу строительных и санитарных нормативов РК:
+1. СП РК 3.01-101-2013 «Градостроительство»: ширина пешеходных тротуаров не менее 1,5–2,0 м; озеленение дворовых и общественных территорий не менее 30–40%.
+2. СП РК 3.06-101-2012 «Доступность для маломобильных групп населения (МГН)»: высота бордюра на переходах не более 0,015 м (1,5 см), наличие тактильных плит и пандусов с уклоном не более 1:20 (5%).
+3. Правила благоустройства территорий городов РК: урны у подъездов, остановок и вдоль дорожек с шагом не более 40 м; отсутствие выбоин и просадок покрытия глубже 2–3 см.
+4. СП РК 2.04-104-2012 «Естественное и искусственное освещение»: шаг опор освещения 25–35 м в пешеходных зонах и дворах.
+5. СН РК 3.01-01-2013: наличие малых архитектурных форм (МАФ), скамеек, навигации и безопасного зонирования.
 
-Также составь ориентировочную СМЕТУ благоустройства (в тенге, KZT) на основе выявленных проблем для видимого участка (реалистичные среднерыночные цены по Казахстану на материалы и монтаж).
+Выполни инженерные и сметные подсчёты в тенге (KZT) по среднерыночным расценкам строительных работ в РК.
 
 Верни результат СТРОГО в формате JSON без Markdown.
 
 Структура JSON:
 {{
-  "description": "Краткое описание городской среды на фотографии",
+  "description": "Подробное архитектурно-градостроительное описание видимой территории",
+  "engineering_metrics": {{
+    "estimated_area_m2": 150,
+    "wear_percentage": 45,
+    "estimated_days": 14,
+    "priority_level": "Высокий / Средний / Низкий"
+  }},
   "criteria": {{
-    "Озеленение": {{"score": 0, "reason": "Обоснование со ссылкой на норматив"}},
-    "Освещение": {{"score": 0, "reason": "Обоснование со ссылкой на норматив"}},
-    "Места отдыха": {{"score": 0, "reason": "Обоснование со ссылкой на норматив"}},
-    "Пешеходные пути": {{"score": 0, "reason": "Обоснование со ссылкой на норматив"}},
-    "Чистота": {{"score": 0, "reason": "Обоснование со ссылкой на норматив"}},
-    "Доступность": {{"score": 0, "reason": "Обоснование со ссылкой на норматив"}}
+    "Озеленение": {{"score": 0, "reason": "Обоснование со ссылкой на СП РК"}},
+    "Освещение": {{"score": 0, "reason": "Обоснование со ссылкой на СП РК"}},
+    "Места отдыха и МАФ": {{"score": 0, "reason": "Обоснование со ссылкой на СП РК"}},
+    "Пешеходные пути": {{"score": 0, "reason": "Обоснование со ссылкой на СП РК"}},
+    "Чистота и санитария": {{"score": 0, "reason": "Обоснование со ссылкой на Правила благоустройства"}},
+    "Доступность (МГН)": {{"score": 0, "reason": "Обоснование со ссылкой на СП РК 3.06-101-2012"}},
+    "Безопасность среды": {{"score": 0, "reason": "Обоснование (видимость, ограждения, состояние конструкций)"}},
+    "Навигация и комфорт": {{"score": 0, "reason": "Обоснование (указатели, защита от солнца/осадков)"}}
   }},
   "normative_violations": [
     {{
-      "norm": "Название и пункт норматива (например, СП РК 3.06-101-2012)",
-      "issue": "В чем конкретно заключается нарушение на фото"
+      "norm": "Шифр и пункт норматива (например, СП РК 3.06-101-2012, п. 5.2)",
+      "issue": "Описание выявленного несоответствия на фото"
     }}
   ],
   "problems": [
-    "Выявленная проблема 1",
-    "Выявленная проблема 2"
+    "Проблема 1",
+    "Проблема 2"
   ],
   "recommendations": [
-    "Конкретная рекомендация 1",
-    "Конкретная рекомендация 2",
-    "Конкретная рекомендация 3"
+    "Конкретное инженерное решение 1",
+    "Конкретное инженерное решение 2",
+    "Конкретное инженерное решение 3"
   ],
   "estimate": [
     {{
-      "item": "Наименование работ / оборудования (например, Установка парковой скамьи со спинкой)",
-      "unit": "шт. / м² / пог. м",
-      "qty": 2,
-      "unit_price": 85000,
-      "total_price": 170000
+      "category": "Материалы / Монтаж / Демонтаж",
+      "item": "Наименование работ или оборудования",
+      "unit": "м² / шт. / пог. м",
+      "qty": 10,
+      "material_price": 5000,
+      "work_price": 3500
     }}
   ],
-  "priorities": {{
-    "Высокий приоритет": "Что сделать в первую очередь",
-    "Средний приоритет": "Что улучшить далее",
-    "Низкий приоритет": "Дополнительные улучшения"
-  }},
-  "conclusion": "Итоговый экспертный вывод"
+  "official_appeal": "Готовый официальный текст обращения в Акимат ({city_label}) / портал eOtinish с перечислением выявленных нарушений норм благоустройства и просьбой включить участок в план ремонта.",
+  "conclusion": "Итоговое экспертное заключение"
 }}
 """
 
         response = client.models.generate_content(
-            model=ANALYSIS_MODEL,
+            model=MODEL,
             contents=[prompt, image_part],
             config=types.GenerateContentConfig(
                 temperature=0.2,
-                max_output_tokens=3500,
+                max_output_tokens=4000,
                 response_mime_type="application/json"
             )
         )
@@ -158,235 +136,621 @@ def analyze_photo(image, space_type, generate_visual):
         raw_text = re.sub(r"\s*```$", "", raw_text)
         data = json.loads(raw_text)
 
-        # 1. Формирование подробного отчёта с нормативами
-        report = f"# ЭКСПЕРТНЫЙ ОТЧЁТ AI URBAN ({space_type.upper()})\n\n"
-        report += "## 1. Общее описание территории\n"
-        report += data.get("description", "Нет данных") + "\n\n"
-
-        report += "## 2. Проверка по строительным нормативам (СП РК / ГОСТ)\n"
-        violations = data.get("normative_violations", [])
-        if violations:
-            for v in violations:
-                norm_name = v.get("norm", "Норматив благоустройства")
-                issue_text = v.get("issue", "")
-                report += f"- **{norm_name}:** {issue_text}\n"
-        else:
-            report += "Явных нарушений градостроительных нормативов по видимому кадру не зафиксировано.\n"
-
-        report += "\n## 3. Выявленные проблемы\n"
-        problems = data.get("problems", [])
-        if problems:
-            for i, problem in enumerate(problems, 1):
-                report += f"{i}. {problem}\n"
-        else:
-            report += "Заметных проблем по фотографии не выявлено.\n"
-
-        report += "\n## 4. Детальная оценка по критериям\n"
+        # --- 1. Сводные карточки показателей и шкалы ---
         criteria = data.get("criteria", {})
         scores = []
-
-        for name, details in criteria.items():
-            score = details.get("score")
-            reason = details.get("reason", "")
-            if isinstance(score, (int, float)) and 0 <= score <= 10:
-                scores.append(float(score))
-                report += f"**{name}: {score}/10** — {reason}\n\n"
-            else:
-                report += f"**{name}: недостаточно данных** — {reason}\n\n"
-
-        average = sum(scores) / len(scores) if scores else None
-
-        report += "## 5. Рекомендации по благоустройству\n"
-        recommendations = data.get("recommendations", [])
-        for i, rec in enumerate(recommendations, 1):
-            report += f"{i}. {rec}\n"
-
-        report += "\n## 6. Приоритетность мероприятий\n"
-        priorities = data.get("priorities", {})
-        for title in ["Высокий приоритет", "Средний приоритет", "Низкий приоритет"]:
-            report += f"- **{title}:** {priorities.get(title, 'Не указано')}\n"
-
-        report += "\n## 7. Итоговое заключение\n"
-        report += data.get("conclusion", "Заключение не сформировано.")
-
-        # 2. Цветные шкалы оценок (HTML)
-        colors = {
-            "Озеленение": "#2e9d62",
-            "Освещение": "#e6a23c",
-            "Места отдыха": "#4285d4",
-            "Пешеходные пути": "#8064c8",
-            "Чистота": "#19a6a0",
-            "Доступность": "#d66a8a"
-        }
+        colors = [
+            "#10b981", "#f59e0b", "#3b82f6", "#8b5cf6",
+            "#06b6d4", "#ec4899", "#f43f5e", "#6366f1"
+        ]
 
         bars_html = ""
-        for name, details in criteria.items():
+        for idx, (name, details) in enumerate(criteria.items()):
             score = details.get("score")
-            color = colors.get(name, "#4285d4")
+            color = colors[idx % len(colors)]
             if isinstance(score, (int, float)) and 0 <= score <= 10:
+                scores.append(float(score))
                 width = score * 10
                 score_label = f"{score}/10"
-                bar = f'<div style="background:#e8e8e8; border-radius:10px; height:12px; overflow:hidden;"><div style="width:{width}%; background:{color}; height:12px; border-radius:10px;"></div></div>'
+                bar = f"""
+                <div style="background:#f1f5f9; border-radius:999px; height:9px; overflow:hidden;">
+                    <div style="width:{width}%; background:{color}; height:9px; border-radius:999px; transition: width 0.5s ease;"></div>
+                </div>
+                """
             else:
                 score_label = "Нет данных"
-                bar = '<div style="background:#e8e8e8; border-radius:10px; height:12px;"></div>'
+                bar = '<div style="background:#f1f5f9; border-radius:999px; height:9px;"></div>'
 
             bars_html += f"""
-            <div style="margin-bottom:14px;">
-                <div style="display:flex; justify-content:space-between; margin-bottom:4px;">
-                    <b>{html.escape(name)}</b>
-                    <span>{html.escape(score_label)}</span>
+            <div style="margin-bottom:13px;">
+                <div style="display:flex; justify-content:space-between; font-size:13px; margin-bottom:5px; color:#1e293b;">
+                    <span style="font-weight:600;">{html.escape(name)}</span>
+                    <span style="font-weight:700; color:{color if isinstance(score, (int, float)) else '#94a3b8'};">{html.escape(score_label)}</span>
                 </div>
                 {bar}
             </div>
             """
 
-        if average is not None:
-            if average >= 7:
-                overall_color, level = "#2e9d62", "Хорошее состояние"
-            elif average >= 5:
-                overall_color, level = "#d99a28", "Удовлетворительное состояние"
-            else:
-                overall_color, level = "#d9534f", "Требуется реконструкция"
+        average = sum(scores) / len(scores) if scores else 0.0
+        metrics = data.get("engineering_metrics", {})
+        area_m2 = metrics.get("estimated_area_m2", "—")
+        wear_pct = metrics.get("wear_percentage", "—")
+        est_days = metrics.get("estimated_days", "—")
 
-            overall_html = f"""
-            <div style="text-align:center; padding:18px; border-radius:14px; background:#f8f9fa; border:1px solid #e0e0e0;">
-                <div style="font-size:13px; color:#666; letter-spacing:1px;">ИНДЕКС КАЧЕСТВА СРЕДЫ</div>
-                <div style="font-size:40px; font-weight:800; color:{overall_color}; margin:6px 0;">{average:.1f}/10</div>
-                <div style="font-size:15px; font-weight:600; color:{overall_color};">{level}</div>
-                <div style="font-size:12px; color:#777; margin-top:5px;">Оценено критериев: {len(scores)} из 6</div>
-            </div>
-            """
+        if average >= 7:
+            overall_color, badge_bg, level = "#059669", "#d1fae5", "Хорошее состояние"
+        elif average >= 5:
+            overall_color, badge_bg, level = "#d97706", "#fef3c7", "Удовлетворительное"
         else:
-            overall_html = '<div style="text-align:center; padding:18px; border-radius:14px; background:#f8f9fa;"><b>Недостаточно данных</b></div>'
+            overall_color, badge_bg, level = "#dc2626", "#fee2e2", "Требуется реконструкция"
 
-        scores_html = overall_html + f'<div style="margin-top:18px;"><h4>Показатели по критериям</h4>{bars_html}</div>'
-
-        # 3. Таблица сметы (HTML)
+        # Предварительный подсчёт сметы
         estimate_items = data.get("estimate", [])
-        total_budget = 0
+        total_materials = 0
+        total_works = 0
+        for row in estimate_items:
+            qty = float(row.get("qty", 1))
+            m_price = float(row.get("material_price", 0))
+            w_price = float(row.get("work_price", 0))
+            total_materials += qty * m_price
+            total_works += qty * w_price
+        grand_total = total_materials + total_works
+        final_budget_with_reserve = grand_total * 1.10
+
+        dashboard_html = f"""
+        <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:14px; margin-bottom:16px;">
+            <div style="padding:18px; border-radius:16px; background:#ffffff; border:1px solid #e2e8f0; box-shadow:0 4px 12px rgba(15,23,42,0.04); text-align:center;">
+                <div style="font-size:11px; font-weight:700; color:#64748b; letter-spacing:0.8px; text-transform:uppercase;">Индекс качества среды</div>
+                <div style="font-size:36px; font-weight:800; color:{overall_color}; margin:6px 0; line-height:1.1;">{average:.1f}<span style="font-size:18px; color:#94a3b8;">/10</span></div>
+                <span style="display:inline-block; padding:4px 10px; border-radius:999px; background:{badge_bg}; color:{overall_color}; font-size:12px; font-weight:700;">{level}</span>
+            </div>
+
+            <div style="padding:18px; border-radius:16px; background:#ffffff; border:1px solid #e2e8f0; box-shadow:0 4px 12px rgba(15,23,42,0.04); text-align:center;">
+                <div style="font-size:11px; font-weight:700; color:#64748b; letter-spacing:0.8px; text-transform:uppercase;">Бюджет с резервом (10%)</div>
+                <div style="font-size:28px; font-weight:800; color:#0f172a; margin:10px 0; line-height:1.1;">{final_budget_with_reserve:,.0f} ₸</div>
+                <span style="display:inline-block; padding:4px 10px; border-radius:999px; background:#f1f5f9; color:#475569; font-size:12px; font-weight:600;">⏱ Срок: ~{est_days} дн.</span>
+            </div>
+
+            <div style="padding:14px; border-radius:14px; background:linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%); border:1px solid #bbf7d0; text-align:center;">
+                <div style="font-size:12px; color:#166534; font-weight:600;">📐 Площадь участка в кадре</div>
+                <div style="font-size:20px; font-weight:800; color:#14532d; margin-top:2px;">~{area_m2} м²</div>
+            </div>
+
+            <div style="padding:14px; border-radius:14px; background:linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%); border:1px solid #fecdd3; text-align:center;">
+                <div style="font-size:12px; color:#9f1239; font-weight:600;">🛠️ Физический износ среды</div>
+                <div style="font-size:20px; font-weight:800; color:#881337; margin-top:2px;">{wear_pct}%</div>
+            </div>
+        </div>
+
+        <div style="padding:20px; border-radius:16px; background:#ffffff; border:1px solid #e2e8f0; box-shadow:0 4px 12px rgba(15,23,42,0.04);">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; border-bottom:1px solid #f1f5f9; padding-bottom:10px;">
+                <span style="font-size:15px; font-weight:700; color:#0f172a;">📊 Оценка по 8 критериям</span>
+                <span style="font-size:12px; color:#64748b;">Учтено: {len(scores)} из 8</span>
+            </div>
+            {bars_html}
+        </div>
+        """
+
+        # --- 2. Подробный текстовый отчёт ---
+        report = f"# ЭКСПЕРТНОЕ ЗАКЛЮЧЕНИЕ AI URBAN\n"
+        report += f"**Категория объекта:** {space_type} &nbsp;|&nbsp; **Локация:** {city_label}\n\n"
+
+        report += "## 1. Архитектурно-градостроительное описание\n"
+        report += data.get("description", "Нет данных") + "\n\n"
+
+        report += "## 2. Аудит на соответствие нормативам (СП РК / СНиП / ГОСТ)\n"
+        violations = data.get("normative_violations", [])
+        if violations:
+            for v in violations:
+                report += f"- **{v.get('norm', 'Норматив')}:** {v.get('issue', '')}\n"
+        else:
+            report += "Критичных нарушений нормативов по видимому участку не выявлено.\n"
+
+        report += "\n## 3. Перечень выявленных дефектов и проблем\n"
+        for i, p in enumerate(data.get("problems", []), 1):
+            report += f"{i}. {p}\n"
+
+        report += "\n## 4. Обоснование оценок по 8 критериям\n"
+        for name, details in criteria.items():
+            sc = details.get("score")
+            rs = details.get("reason", "")
+            sc_str = f"{sc}/10" if isinstance(sc, (int, float)) else "недостаточно данных"
+            report += f"**{name} ({sc_str}):** {rs}\n\n"
+
+        report += "## 5. Инженерные рекомендации по модернизации\n"
+        for i, rec in enumerate(data.get("recommendations", []), 1):
+            report += f"{i}. {rec}\n"
+
+        report += "\n## 6. Итоговый вывод\n"
+        report += data.get("conclusion", "")
+
+        # --- 3. Расширенная сметная таблица ---
         rows_html = ""
         for idx, row in enumerate(estimate_items, 1):
-            item_name = html.escape(str(row.get("item", "Работы по благоустройству")))
+            cat = html.escape(str(row.get("category", "Работы")))
+            item_name = html.escape(str(row.get("item", "Благоустройство")))
             unit = html.escape(str(row.get("unit", "шт.")))
-            qty = row.get("qty", 1)
-            unit_price = row.get("unit_price", 0)
-            row_total = row.get("total_price", qty * unit_price)
-            total_budget += row_total
+            qty = float(row.get("qty", 1))
+            m_price = float(row.get("material_price", 0))
+            w_price = float(row.get("work_price", 0))
+            row_sum = qty * (m_price + w_price)
 
             rows_html += f"""
-            <tr style="border-bottom:1px solid #eee;">
-                <td style="padding:10px;">{idx}</td>
-                <td style="padding:10px;"><b>{item_name}</b></td>
-                <td style="padding:10px; text-align:center;">{qty} {unit}</td>
-                <td style="padding:10px; text-align:right;">{unit_price:,.0f} ₸</td>
-                <td style="padding:10px; text-align:right; font-weight:600;">{row_total:,.0f} ₸</td>
+            <tr style="border-bottom:1px solid #f1f5f9;">
+                <td style="padding:12px; color:#64748b; font-weight:600;">{idx}</td>
+                <td style="padding:12px;">
+                    <span style="background:#ecfdf5; color:#047857; padding:2px 8px; border-radius:6px; font-size:11px; font-weight:700;">{cat}</span>
+                    <div style="font-weight:600; color:#0f172a; margin-top:4px;">{item_name}</div>
+                </td>
+                <td style="padding:12px; text-align:center; color:#334155;">{qty:g} {unit}</td>
+                <td style="padding:12px; text-align:right; color:#475569;">{m_price:,.0f} ₸</td>
+                <td style="padding:12px; text-align:right; color:#475569;">{w_price:,.0f} ₸</td>
+                <td style="padding:12px; text-align:right; font-weight:700; color:#0f172a;">{row_sum:,.0f} ₸</td>
             </tr>
             """
 
-        if rows_html:
-            estimate_html = f"""
-            <div style="overflow-x:auto; border-radius:12px; border:1px solid #e0e0e0;">
-                <table style="width:100%; border-collapse:collapse; font-size:14px; text-align:left;">
-                    <thead>
-                        <tr style="background:#2b303a; color:#fff;">
-                            <th style="padding:12px;">№</th>
-                            <th style="padding:12px;">Наименование работ / оборудования</th>
-                            <th style="padding:12px; text-align:center;">Объём</th>
-                            <th style="padding:12px; text-align:right;">Цена за ед.</th>
-                            <th style="padding:12px; text-align:right;">Сумма</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {rows_html}
-                    </tbody>
-                    <tfoot>
-                        <tr style="background:#f1f5f9; font-size:16px;">
-                            <td colspan="4" style="padding:14px; text-align:right;"><b>ИТОГО ОРИЕНТИРОВОЧНЫЙ БЮДЖЕТ:</b></td>
-                            <td style="padding:14px; text-align:right; color:#2e9d62;"><b>{total_budget:,.0f} ₸</b></td>
-                        </tr>
-                    </tfoot>
-                </table>
-            </div>
-            <p style="font-size:12px; color:#666; margin-top:8px;">* Расчёт является предварительным (в среднерыночных ценах РК) и служит для оценки инвестиций в благоустройство.</p>
-            """
-        else:
-            estimate_html = "<p>Дополнительных затрат на благоустройство не требуется или недостаточно данных.</p>"
+        contingency = grand_total * 0.10
 
-        # 4. Генерация фото "После" (если включена галочка)
-        improved_img = None
-        if generate_visual:
-            improved_img = generate_improved_photo(pil_img, recommendations, space_type)
+        estimate_html = f"""
+        <div style="overflow-x:auto; border-radius:16px; border:1px solid #e2e8f0; box-shadow:0 4px 12px rgba(15,23,42,0.04); background:#ffffff;">
+            <table style="width:100%; border-collapse:collapse; font-size:13.5px; text-align:left;">
+                <thead>
+                    <tr style="background:linear-gradient(90deg, #064e3b 0%, #0f766e 100%); color:#ffffff;">
+                        <th style="padding:14px 12px;">№</th>
+                        <th style="padding:14px 12px;">Вид работ / Материал</th>
+                        <th style="padding:14px 12px; text-align:center;">Объём</th>
+                        <th style="padding:14px 12px; text-align:right;">Материалы</th>
+                        <th style="padding:14px 12px; text-align:right;">Монтаж</th>
+                        <th style="padding:14px 12px; text-align:right;">Итого</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {rows_html}
+                </tbody>
+                <tfoot style="background:#f8fafc; border-top:2px solid #e2e8f0;">
+                    <tr>
+                        <td colspan="5" style="padding:10px 14px; text-align:right; color:#475569;">Стоимость материалов и оборудования:</td>
+                        <td style="padding:10px 14px; text-align:right; font-weight:700; color:#0f172a;">{total_materials:,.0f} ₸</td>
+                    </tr>
+                    <tr>
+                        <td colspan="5" style="padding:10px 14px; text-align:right; color:#475569;">Строительно-монтажные работы (СМР):</td>
+                        <td style="padding:10px 14px; text-align:right; font-weight:700; color:#0f172a;">{total_works:,.0f} ₸</td>
+                    </tr>
+                    <tr>
+                        <td colspan="5" style="padding:10px 14px; text-align:right; color:#475569;">Транспортные и непредвиденные расходы (10%):</td>
+                        <td style="padding:10px 14px; text-align:right; font-weight:700; color:#0f172a;">{contingency:,.0f} ₸</td>
+                    </tr>
+                    <tr style="background:#ecfdf5; font-size:16px;">
+                        <td colspan="5" style="padding:16px 14px; text-align:right; color:#065f46;"><b>ОБЩАЯ СМЕТНАЯ СТОИМОСТЬ ПРОЕКТА:</b></td>
+                        <td style="padding:16px 14px; text-align:right; color:#059669;"><b>{final_budget_with_reserve:,.0f} ₸</b></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+        """
 
-        return report, scores_html, improved_img, estimate_html
+        appeal_text = data.get("official_appeal", "Текст обращения не сформирован.")
+        return dashboard_html, report, estimate_html, appeal_text
 
     except json.JSONDecodeError:
-        return "Ошибка обработки ответа нейросети. Попробуйте загрузить фото ещё раз.", "", None, ""
+        return "<p style='color:#dc2626; padding:16px;'>Ошибка разбора ответа ИИ. Попробуйте загрузить фото ещё раз.</p>", "", "", ""
     except Exception as e:
-        return f"Произошла ошибка: {str(e)}", "", None, ""
+        return f"<p style='color:#dc2626; padding:16px;'>Ошибка: {str(e)}</p>", "", "", ""
 
 
-# Интерфейс приложения
-with gr.Blocks() as app:
+# Функция 2: Сравнение двух фотографий
+def compare_photos(img_before, img_after):
+    if img_before is None or img_after is None:
+        return """
+        <div style="padding:20px; border-radius:14px; background:#fef2f2; border:1px solid #fecaca; color:#991b1b; text-align:center;">
+            <b>⚠️ Загрузите обе фотографии</b> для проведения сравнительного анализа.
+        </div>
+        """, ""
 
-    gr.Markdown(
+    try:
+        part1 = prepare_image(img_before)
+        part2 = prepare_image(img_after)
+
+        prompt = """
+Ты — эксперт-урбанист. Сравни две фотографии городской среды:
+Изображение 1 — Вариант А (ДО / Объект 1).
+Изображение 2 — Вариант Б (ПОСЛЕ / Объект 2).
+
+Оцени оба варианта по 6 ключевым критериям от 0 до 10 (или null, если не видно) и сделай вывод, где среда организована лучше и почему.
+Верни ответ СТРОГО в формате JSON:
+{
+  "criteria_comparison": [
+    {"name": "Озеленение", "score_a": 4, "score_b": 8, "comment": "Краткое сравнение"},
+    {"name": "Пешеходные пути", "score_a": 3, "score_b": 9, "comment": "Краткое сравнение"},
+    {"name": "Места отдыха", "score_a": 2, "score_b": 8, "comment": "Краткое сравнение"},
+    {"name": "Освещение", "score_a": null, "score_b": 7, "comment": "Краткое сравнение"},
+    {"name": "Чистота", "score_a": 5, "score_b": 9, "comment": "Краткое сравнение"},
+    {"name": "Доступность (МГН)", "score_a": 2, "score_b": 8, "comment": "Краткое сравнение"}
+  ],
+  "summary": "Подробный аналитический вывод: какие улучшения достигнуты или какой объект выигрывает по стандартам урбанистики."
+}
+"""
+        response = client.models.generate_content(
+            model=MODEL,
+            contents=[prompt, part1, part2],
+            config=types.GenerateContentConfig(
+                temperature=0.2,
+                max_output_tokens=2000,
+                response_mime_type="application/json"
+            )
+        )
+
+        raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", response.text.strip())
+        data = json.loads(raw)
+
+        rows = ""
+        scores_a, scores_b = [], []
+        for item in data.get("criteria_comparison", []):
+            sa = item.get("score_a")
+            sb = item.get("score_b")
+            if isinstance(sa, (int, float)):
+                scores_a.append(sa)
+            if isinstance(sb, (int, float)):
+                scores_b.append(sb)
+
+            diff_str = "—"
+            if isinstance(sa, (int, float)) and isinstance(sb, (int, float)):
+                diff = sb - sa
+                color = "#059669" if diff > 0 else ("#dc2626" if diff < 0 else "#64748b")
+                bg = "#d1fae5" if diff > 0 else ("#fee2e2" if diff < 0 else "#f1f5f9")
+                sign = "+" if diff > 0 else ""
+                diff_str = f"<span style='background:{bg}; color:{color}; padding:3px 9px; border-radius:999px; font-weight:700;'>{sign}{diff:g}</span>"
+
+            rows += f"""
+            <tr style="border-bottom:1px solid #f1f5f9;">
+                <td style="padding:12px; font-weight:600; color:#0f172a;">{html.escape(item.get('name', ''))}</td>
+                <td style="padding:12px; text-align:center; color:#475569; font-weight:600;">{sa if sa is not None else '—'}</td>
+                <td style="padding:12px; text-align:center; color:#0f172a; font-weight:700;">{sb if sb is not None else '—'}</td>
+                <td style="padding:12px; text-align:center;">{diff_str}</td>
+                <td style="padding:12px; color:#334155;">{html.escape(item.get('comment', ''))}</td>
+            </tr>
+            """
+
+        avg_a = sum(scores_a) / len(scores_a) if scores_a else 0
+        avg_b = sum(scores_b) / len(scores_b) if scores_b else 0
+        total_diff = avg_b - avg_a
+
+        table_html = f"""
+        <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:14px; margin-bottom:18px;">
+            <div style="padding:16px; border-radius:16px; background:#ffffff; border:1px solid #e2e8f0; text-align:center; box-shadow:0 4px 12px rgba(15,23,42,0.04);">
+                <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase;">Объект А (До)</div>
+                <div style="font-size:28px; font-weight:800; color:#334155; margin-top:4px;">{avg_a:.1f}/10</div>
+            </div>
+            <div style="padding:16px; border-radius:16px; background:#ffffff; border:1px solid #e2e8f0; text-align:center; box-shadow:0 4px 12px rgba(15,23,42,0.04);">
+                <div style="font-size:11px; font-weight:700; color:#64748b; text-transform:uppercase;">Объект Б (После)</div>
+                <div style="font-size:28px; font-weight:800; color:#0f766e; margin-top:4px;">{avg_b:.1f}/10</div>
+            </div>
+            <div style="padding:16px; border-radius:16px; background:#ecfdf5; border:1px solid #a7f3d0; text-align:center; box-shadow:0 4px 12px rgba(15,23,42,0.04);">
+                <div style="font-size:11px; font-weight:700; color:#065f46; text-transform:uppercase;">Динамика качества</div>
+                <div style="font-size:28px; font-weight:800; color:{'#059669' if total_diff >= 0 else '#dc2626'}; margin-top:4px;">{'+' if total_diff > 0 else ''}{total_diff:.1f}</div>
+            </div>
+        </div>
+        <div style="overflow-x:auto; border-radius:16px; border:1px solid #e2e8f0; background:#ffffff; box-shadow:0 4px 12px rgba(15,23,42,0.04);">
+            <table style="width:100%; border-collapse:collapse; font-size:14px;">
+                <thead>
+                    <tr style="background:linear-gradient(90deg, #064e3b 0%, #0f766e 100%); color:#fff;">
+                        <th style="padding:13px; text-align:left;">Критерий оценки</th>
+                        <th style="padding:13px;">Вариант А</th>
+                        <th style="padding:13px;">Вариант Б</th>
+                        <th style="padding:13px;">Разница</th>
+                        <th style="padding:13px; text-align:left;">Заключение урбаниста</th>
+                    </tr>
+                </thead>
+                <tbody>{rows}</tbody>
+            </table>
+        </div>
         """
-        # 🏙️ AI Urban — интеллектуальная система аудита и проектирования городской среды
-        Загрузите фотографию территории. Система проверит её на соответствие **градостроительным нормативам (СП РК / ГОСТ)**, 
-        рассчитает **предварительную смету благоустройства** и сгенерирует **визуализацию «После ремонта»**.
+        return table_html, "### Вывод сравнительного анализа\n" + data.get("summary", "")
+
+    except Exception as e:
+        return f"<p style='color:#dc2626;'>Ошибка сравнения: {str(e)}</p>", ""
+
+
+# ==================== КАСТОМНЫЙ СТИЛЬ (SMART CITY UI) ====================
+custom_css = """
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+
+body, .gradio-container {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif !important;
+    background-color: #f4f7f6 !important;
+}
+
+.gradio-container {
+    max-width: 1220px !important;
+    margin: 0 auto !important;
+    padding-top: 18px !important;
+}
+
+/* Красивые вкладки навигации */
+.tabs > .tab-nav {
+    background: #ffffff !important;
+    padding: 8px !important;
+    border-radius: 16px !important;
+    border: 1px solid #e2e8f0 !important;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03) !important;
+    margin-bottom: 16px !important;
+    gap: 6px !important;
+}
+
+.tabs > .tab-nav > button {
+    border-radius: 11px !important;
+    font-weight: 600 !important;
+    font-size: 14px !important;
+    padding: 10px 18px !important;
+    color: #475569 !important;
+    border: none !important;
+    transition: all 0.2s ease !important;
+}
+
+.tabs > .tab-nav > button.selected {
+    background: linear-gradient(135deg, #059669 0%, #0d9488 100%) !important;
+    color: #ffffff !important;
+    box-shadow: 0 4px 12px rgba(13, 148, 136, 0.25) !important;
+}
+
+/* Главная кнопка действия */
+button.primary {
+    background: linear-gradient(135deg, #059669 0%, #0f766e 100%) !important;
+    border: none !important;
+    border-radius: 14px !important;
+    font-weight: 700 !important;
+    font-size: 15px !important;
+    padding: 14px 24px !important;
+    color: #ffffff !important;
+    box-shadow: 0 6px 18px rgba(5, 150, 105, 0.28) !important;
+    transition: transform 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+button.primary:hover {
+    transform: translateY(-1px) !important;
+    box-shadow: 0 8px 22px rgba(5, 150, 105, 0.38) !important;
+}
+
+/* Карточки и блоки */
+.block {
+    border-radius: 16px !important;
+    border-color: #e2e8f0 !important;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.02) !important;
+}
+"""
+
+# Светлая современная тема
+urban_theme = gr.themes.Soft(
+    primary_hue="emerald",
+    secondary_hue="teal",
+    neutral_hue="slate",
+    radius_size="lg",
+).set(
+    body_background_fill="#f4f7f6",
+    block_background_fill="#ffffff",
+    block_border_width="1px",
+    block_border_color="#e2e8f0",
+)
+
+
+# ==================== ИНТЕРФЕЙС ПОРТАЛА ====================
+with gr.Blocks(title="AI Urban — Интеллектуальная платформа благоустройства") as app:
+
+    # Hero-шапка портала
+    gr.HTML(
+        """
+        <div style="background: linear-gradient(135deg, #064e3b 0%, #0f766e 55%, #0284c7 100%);
+                    border-radius: 22px;
+                    padding: 30px 34px;
+                    color: #ffffff;
+                    margin-bottom: 18px;
+                    box-shadow: 0 12px 30px rgba(6, 78, 59, 0.18);
+                    position: relative;
+                    overflow: hidden;">
+            <div style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:16px;">
+                <div style="max-width:740px;">
+                    <div style="display:inline-flex; align-items:center; gap:8px; background:rgba(255,255,255,0.14); backdrop-filter:blur(6px); padding:5px 14px; border-radius:999px; font-size:12px; font-weight:700; letter-spacing:0.6px; margin-bottom:12px;">
+                        <span>🌿 SMART CITY & URBAN ANALYTICS</span>
+                        <span>•</span>
+                        <span>СП РК / ГОСТ</span>
+                    </div>
+                    <h1 style="margin:0 0 10px 0; font-size:32px; font-weight:800; letter-spacing:-0.5px; color:#ffffff;">
+                        AI Urban — Платформа аудита и проектирования городской среды
+                    </h1>
+                    <p style="margin:0; font-size:15px; line-height:1.55; color:rgba(255,255,255,0.9);">
+                        Интеллектуальная диагностика дворов, улиц и общественных пространств по фотографии: проверка строительных нормативов, инженерный расчёт сметы в тенге и формирование заявок в акимат.
+                    </p>
+                </div>
+                <div style="background:rgba(255,255,255,0.12); border:1px solid rgba(255,255,255,0.2); border-radius:16px; padding:16px 20px; min-width:210px;">
+                    <div style="font-size:12px; color:rgba(255,255,255,0.8); margin-bottom:6px;">Возможности системы:</div>
+                    <div style="font-size:13px; font-weight:600; line-height:1.7;">
+                        ✓ Аудит по 8 критериям<br>
+                        ✓ Проверка норм СП РК<br>
+                        ✓ Смета материалов и СМР<br>
+                        ✓ Сравнение «До / После»
+                    </div>
+                </div>
+            </div>
+        </div>
         """
     )
 
-    with gr.Row():
-        with gr.Column(scale=1):
-            image_input = gr.Image(
-                type="filepath",
-                label="1. Загрузите фотографию территории (ДО)"
-            )
-            space_type = gr.Dropdown(
-                choices=[
-                    "Двор жилого дома",
-                    "Парк / сквер / набережная",
-                    "Пешеходная улица / тротуар",
-                    "Остановка общественного транспорта",
-                    "Детская или спортивная площадка"
-                ],
-                value="Двор жилого дома",
-                label="2. Тип городской территории"
-            )
-            generate_visual = gr.Checkbox(
-                value=True,
-                label="3. Сгенерировать визуализацию «После благоустройства» (ИИ-дизайн)"
-            )
-            analyze_button = gr.Button(
-                "🚀 Запустить полный аудит и визуализацию",
-                variant="primary",
-                size="lg"
-            )
-
-        with gr.Column(scale=1):
-            scores_output = gr.HTML(label="Индекс качества")
-
     with gr.Tabs():
-        with gr.TabItem("✨ Визуализация «После благоустройства»"):
-            gr.Markdown("Нейросеть перестраивает загруженную фотографию с учётом выявленных проблем и нормативов:")
-            improved_image_output = gr.Image(
-                label="Проект благоустройства территории (ПОСЛЕ)",
-                type="pil"
+        # СТРАНИЦА 1: ГЛАВНЫЙ АУДИТ И СМЕТА
+        with gr.TabItem("🔍 1. Аудит территории и Смета"):
+            with gr.Row(equal_height=False):
+                with gr.Column(scale=1):
+                    image_input = gr.Image(
+                        type="filepath",
+                        label="📸 Фотография городской территории"
+                    )
+                    with gr.Row():
+                        space_type = gr.Dropdown(
+                            choices=[
+                                "Двор жилого дома",
+                                "Парк / сквер / набережная",
+                                "Пешеходная улица / тротуар",
+                                "Остановка общественного транспорта",
+                                "Детская или спортивная площадка"
+                            ],
+                            value="Двор жилого дома",
+                            label="🏙️ Категория объекта"
+                        )
+                        city_name = gr.Textbox(
+                            value="г. Алматы",
+                            label="📍 Город / населённый пункт"
+                        )
+
+                    analyze_button = gr.Button(
+                        "🚀 Запустить инженерный аудит и расчёт сметы",
+                        variant="primary",
+                        size="lg"
+                    )
+
+                with gr.Column(scale=1):
+                    dashboard_output = gr.HTML(
+                        value="""
+                        <div style="padding:48px 28px; text-align:center; background:#ffffff; border:2px dashed #cbd5e1; border-radius:18px; color:#64748b;">
+                            <div style="font-size:40px; margin-bottom:10px;">🏙️</div>
+                            <div style="font-size:16px; font-weight:700; color:#334155; margin-bottom:6px;">Ожидание фотографии для анализа</div>
+                            <div style="font-size:13px; max-width:360px; margin:0 auto; line-height:1.5;">
+                                Загрузите снимок улицы или двора слева, выберите тип территории и нажмите кнопку запуска — система рассчитает индекс качества и смету.
+                            </div>
+                        </div>
+                        """
+                    )
+
+            with gr.Tabs():
+                with gr.TabItem("💰 Детальная смета проекта (Материалы + Монтаж)"):
+                    estimate_output = gr.HTML(
+                        value="<p style='color:#64748b; padding:14px;'>После анализа здесь появится подробная ведомость материалов, строительно-монтажных работ и итоговый бюджет.</p>"
+                    )
+                with gr.TabItem("📋 Экспертный отчёт и аудит СП РК"):
+                    report_output = gr.Markdown(
+                        value="*Подробный разбор нарушений строительных нормативов и рекомендации появятся после запуска проверки.*"
+                    )
+                with gr.TabItem("📨 Готовое обращение в Акимат / eOtinish"):
+                    gr.Markdown("Готовый шаблон официального заявления с перечислением выявленных нарушений — можно скопировать и отправить через **eOtinish**:")
+                    appeal_output = gr.Textbox(lines=10, label="Текст официального заявления", interactive=True)
+
+            analyze_button.click(
+                fn=analyze_photo,
+                inputs=[image_input, space_type, city_name],
+                outputs=[dashboard_output, report_output, estimate_output, appeal_output]
             )
 
-        with gr.TabItem("📋 Экспертный отчёт и нормативы (СП РК)"):
-            report_output = gr.Markdown()
+        # СТРАНИЦА 2: СРАВНЕНИЕ ДВУХ ОБЪЕКТОВ
+        with gr.TabItem("⚖️ 2. Сравнение объектов (До / После)"):
+            gr.Markdown("### Сравнительный градостроительный анализ двух территорий\nЗагрузите две фотографии (например, участок **до благоустройства** и **после ремонта**, либо два разных двора) для расчёта динамики качества.")
+            with gr.Row():
+                img_a = gr.Image(type="filepath", label="📸 Фотография А (До / Вариант 1)")
+                img_b = gr.Image(type="filepath", label="📸 Фотография Б (После / Вариант 2)")
+            compare_btn = gr.Button("⚖️ Сравнить территории по критериям", variant="primary")
+            compare_table_out = gr.HTML()
+            compare_summary_out = gr.Markdown()
 
-        with gr.TabItem("💰 Ориентировочная смета проекта"):
-            gr.Markdown("### Расчёт стоимости материалов и работ по благоустройству")
-            estimate_output = gr.HTML()
+            compare_btn.click(
+                fn=compare_photos,
+                inputs=[img_a, img_b],
+                outputs=[compare_table_out, compare_summary_out]
+            )
 
-    analyze_button.click(
-        fn=analyze_photo,
-        inputs=[image_input, space_type, generate_visual],
-        outputs=[report_output, scores_output, improved_image_output, estimate_output]
+        # СТРАНИЦА 3: БАЗА НОРМАТИВОВ И БИБЛИОТЕКА
+        with gr.TabItem("📚 3. База нормативов (СП РК / ГОСТ)"):
+            gr.HTML(
+                """
+                <div style="background:#ffffff; padding:24px; border-radius:16px; border:1px solid #e2e8f0; margin-bottom:16px;">
+                    <h2 style="margin-top:0; color:#064e3b;">Нормативно-правовая база благоустройства Республики Казахстан</h2>
+                    <p style="color:#475569; font-size:14px;">Алгоритмы <b>AI Urban</b> сопоставляют визуальные данные с требованиями действующих строительных норм и правил (СП РК / СНиП РК):</p>
+                    <div style="overflow-x:auto; border-radius:12px; border:1px solid #e2e8f0; margin-top:14px;">
+                        <table style="width:100%; border-collapse:collapse; font-size:13.5px; text-align:left;">
+                            <thead>
+                                <tr style="background:#0f766e; color:#ffffff;">
+                                    <th style="padding:12px;">Нормативный документ</th>
+                                    <th style="padding:12px;">Область регулирования</th>
+                                    <th style="padding:12px;">Ключевые требования для проверки</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr style="border-bottom:1px solid #f1f5f9;">
+                                    <td style="padding:12px; font-weight:700; color:#0f172a;">СП РК 3.01-101-2013</td>
+                                    <td style="padding:12px; color:#334155;">Градостроительство и планировка</td>
+                                    <td style="padding:12px; color:#475569;">Ширина пешеходных тротуаров — <b>не менее 1,5–2,0 м</b>; доля озеленения дворов и скверов — <b>30–40%</b>.</td>
+                                </tr>
+                                <tr style="border-bottom:1px solid #f1f5f9; background:#f8fafc;">
+                                    <td style="padding:12px; font-weight:700; color:#0f172a;">СП РК 3.06-101-2012</td>
+                                    <td style="padding:12px; color:#334155;">Доступность среды для МГН</td>
+                                    <td style="padding:12px; color:#475569;">Высота бордюра на переходах — <b>не более 1,5 см (0,015 м)</b>; уклон пандусов — <b>не более 1:20 (5%)</b>; наличие тактильной плитки.</td>
+                                </tr>
+                                <tr style="border-bottom:1px solid #f1f5f9;">
+                                    <td style="padding:12px; font-weight:700; color:#0f172a;">СП РК 2.04-104-2012</td>
+                                    <td style="padding:12px; color:#334155;">Наружное освещение</td>
+                                    <td style="padding:12px; color:#475569;">Шаг опор освещения на пешеходных дорожках и во дворах — <b>25–35 метров</b>, отсутствие неосвещённых участков.</td>
+                                </tr>
+                                <tr style="border-bottom:1px solid #f1f5f9; background:#f8fafc;">
+                                    <td style="padding:12px; font-weight:700; color:#0f172a;">СН РК 3.01-01-2013</td>
+                                    <td style="padding:12px; color:#334155;">Благоустройство и озеленение</td>
+                                    <td style="padding:12px; color:#475569;">Наличие малых архитектурных форм (скамейки, навесы), безопасное покрытие площадок, защита приствольных лунок.</td>
+                                </tr>
+                                <tr>
+                                    <td style="padding:12px; font-weight:700; color:#0f172a;">Правила благоустройства РК</td>
+                                    <td style="padding:12px; color:#334155;">Санитарное содержание</td>
+                                    <td style="padding:12px; color:#475569;">Установка урн у подъездов, на остановках и вдоль дорожек с шагом <b>не более 40 м</b>; отсутствие выбоин глубже <b>2–3 см</b>.</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                """
+            )
+            gr.Markdown(
+                """
+                ### 🔗 Официальные правовые и градостроительные порталы:
+                * **[ИПС «Әділет»](https://adilet.zan.kz/)** — Информационно-правовая система нормативных правовых актов Республики Казахстан.
+                * **[АО «КазНИИСА»](https://kazniisa.kz/)** — Государственные нормативы в области архитектуры, градостроительства и строительства.
+                * **[Портал eOtinish](https://eotinish.kz/)** — Единая платформа приёма и обработки обращений граждан в государственные органы.
+                * **[OpenStreetMap](https://www.openstreetmap.org/)** — Открытая геоинформационная база городской инфраструктуры.
+                """
+            )
+
+        # СТРАНИЦА 4: О СИСТЕМЕ И БИБЛИОТЕКАХ РАЗРАБОТКИ
+        with gr.TabItem("ℹ️ 4. О проекте и Технологии"):
+            gr.HTML(
+                """
+                <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:16px; margin-bottom:16px;">
+                    <div style="background:#ffffff; padding:22px; border-radius:16px; border:1px solid #e2e8f0;">
+                        <h3 style="margin-top:0; color:#064e3b;">🧠 ИИ-ядро и Компьютерное зрение</h3>
+                        <p style="font-size:14px; color:#475569; line-height:1.6;">
+                            В основе системы используется мультимодальная модель <b>Google Gemini (gemini-3.5-flash-lite)</b>. Нейросеть анализирует геометрию пространства, состояние покрытий, плотность озеленения и сопоставляет их с градостроительными стандартами РК.
+                        </p>
+                    </div>
+                    <div style="background:#ffffff; padding:22px; border-radius:16px; border:1px solid #e2e8f0;">
+                        <h3 style="margin-top:0; color:#0f766e;">📐 Методика расчёта индекса и сметы</h3>
+                        <p style="font-size:14px; color:#475569; line-height:1.6;">
+                            Оценка строится по <b>8 независимым критериям</b>. Невидимые в кадре элементы получают статус <code>null</code> и не искажают средний балл. Смета формируется раздельно по <b>материалам</b>, <b>СМР</b> и <b>10% резерву</b>.
+                        </p>
+                    </div>
+                </div>
+                """
+            )
+            gr.Markdown(
+                """
+                ### 🛠️ Стек библиотек и инструментов разработки:
+                * **[Google GenAI SDK (`google-genai`)](https://ai.google.dev/)** — официальная библиотека интеграции с моделями Gemini и структурированным JSON-выводом.
+                * **[Gradio (`gradio`)](https://www.gradio.app/)** — Python-фреймворк для создания многостраничных интерактивных веб-приложений и дашбордов.
+                * **[Pillow (`PIL`)](https://python-pillow.org/)** — библиотека оптимизации, конвертации и масштабирования изображений.
+                * **[Render Cloud](https://render.com/)** — облачный хостинг с непрерывным развёртыванием (CI/CD) из репозитория GitHub.
+                """
+            )
+
+    # Футер сайта
+    gr.HTML(
+        """
+        <div style="text-align:center; padding:18px; color:#64748b; font-size:12.5px; margin-top:12px;">
+            <b>AI Urban</b> — Экзаменационный проект по дисциплине «Основы искусственного интеллекта» • Команда AI Urban (Группа АЖиОЗ 25-21)
+        </div>
+        """
     )
 
 port = int(os.environ.get("PORT", 10000))
-app.launch(server_name="0.0.0.0", server_port=port, theme=gr.themes.Soft())
+app.launch(server_name="0.0.0.0", server_port=port, theme=urban_theme, css=custom_css)
